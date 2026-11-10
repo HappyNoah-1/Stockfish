@@ -55,8 +55,8 @@ namespace Stockfish {
 int lmr_divisor_base = 3000;
 int lmr_divisor_coeff = 7;
 
-TUNE(SetRange(2000, 4000), lmr_divisor_base,
-     SetRange(1, 18), lmr_divisor_coeff);
+TUNE(SetRange(2800, 3200), lmr_divisor_base,
+     SetRange(6, 8), lmr_divisor_coeff);
 
 inline int lmr_divisor(int depth) {
     int d = std::min(depth, 16);

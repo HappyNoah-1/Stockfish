@@ -52,9 +52,28 @@
 
 namespace Stockfish {
 
-inline int lmr_divisor(int depth) {
-    int d = std::min(depth, 16);
-    return 3000 + 7 * (d - 8) * (d - 8);
+struct LMRDivisorData {
+    unsigned divisor;
+    unsigned reciprocal;
+};
+
+constexpr LMRDivisorData lmrDivisorData[17] = {
+    {3448, 1245640}, {3343, 1284764}, {3252, 1320715}, {3175, 1352745},
+    {3112, 1380130}, {3063, 1402209}, {3028, 1418417}, {3007, 1428323},
+    {3000, 1431655}, {3007, 1428323}, {3028, 1418417}, {3063, 1402209},
+    {3112, 1380130}, {3175, 1352745}, {3252, 1320715}, {3343, 1284764},
+    {3448, 1245640},
+};
+
+inline int lmr_divide(int value, unsigned divisor, unsigned reciprocal) {
+    const unsigned magnitude =
+      value < 0 ? 0U - static_cast<unsigned>(value) : static_cast<unsigned>(value);
+
+    unsigned quotient = unsigned((u64(magnitude) * reciprocal) >> 32);
+    quotient += (magnitude - quotient * divisor >= divisor);
+
+    const int result = static_cast<int>(quotient);
+    return value < 0 ? -result : result;
 }
 
 namespace TB = Tablebases;
@@ -1234,7 +1253,8 @@ moves_loop:  // When in check, search starts here
                 history += 69 * mainHistory[us][move.raw()] / 32;
 
                 // (*Scaler): Generally, lower divisors scale well
-                lmrDepth += history / lmr_divisor(depth);
+                const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
+                lmrDepth += lmr_divide(history, lmrData.divisor, lmrData.reciprocal);
 
                 Value futilityValue =
                   ss->staticEval + 119 * lmrDepth + 90 * (ss->staticEval > alpha) + 164;

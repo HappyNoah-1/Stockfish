@@ -58,18 +58,18 @@ struct LMRDivisorData {
 };
 
 constexpr LMRDivisorData lmrDivisorData[17] = {
-    {3448, 1245640}, {3343, 1284764}, {3252, 1320715}, {3175, 1352745},
-    {3112, 1380130}, {3063, 1402209}, {3028, 1418417}, {3007, 1428323},
-    {3000, 1431655}, {3007, 1428323}, {3028, 1418417}, {3063, 1402209},
-    {3112, 1380130}, {3175, 1352745}, {3252, 1320715}, {3343, 1284764},
-    {3448, 1245640},
+    {3448, 38}, {3343, 39}, {3252, 40}, {3175, 41},
+    {3112, 42}, {3063, 42}, {3028, 43}, {3007, 43},
+    {3000, 43}, {3007, 43}, {3028, 43}, {3063, 42},
+    {3112, 42}, {3175, 41}, {3252, 40}, {3343, 39},
+    {3448, 38},
 };
 
 inline int lmr_divide(int value, unsigned divisor, unsigned reciprocal) {
     const unsigned magnitude =
       value < 0 ? 0U - static_cast<unsigned>(value) : static_cast<unsigned>(value);
 
-    unsigned quotient = unsigned((u64(magnitude) * reciprocal) >> 32);
+    unsigned quotient = (magnitude * reciprocal) >> 17;
     quotient += (magnitude - quotient * divisor >= divisor);
 
     const int result = static_cast<int>(quotient);
@@ -1163,6 +1163,10 @@ moves_loop:  // When in check, search starts here
 
     value = bestValue;
 
+    const int lmrIndex = std::min(depth, 16);
+    unsigned cachedLMRDivisor = lmrDivisorData[lmrIndex].divisor;
+    unsigned cachedLMRReciprocal = lmrDivisorData[lmrIndex].reciprocal;
+
     int moveCount = 0;
 
     // Step 14. Loop through all legal moves until no moves remain
@@ -1253,8 +1257,7 @@ moves_loop:  // When in check, search starts here
                 history += 69 * mainHistory[us][move.raw()] / 32;
 
                 // (*Scaler): Generally, lower divisors scale well
-                const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
-                lmrDepth += lmr_divide(history, lmrData.divisor, lmrData.reciprocal);
+                lmrDepth += lmr_divide(history, cachedLMRDivisor, cachedLMRReciprocal);
 
                 Value futilityValue =
                   ss->staticEval + 119 * lmrDepth + 90 * (ss->staticEval > alpha) + 164;
@@ -1311,6 +1314,9 @@ moves_loop:  // When in check, search starts here
                   1 + (value < singularBeta - doubleMargin) + (value < singularBeta - tripleMargin);
 
                 depth++;
+                const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
+                cachedLMRDivisor = lmrData.divisor;
+                cachedLMRReciprocal = lmrData.reciprocal;
             }
 
             // Multi-cut pruning
@@ -1582,7 +1588,12 @@ moves_loop:  // When in check, search starts here
 
                 // Reduce other moves if we have found at least one score improvement
                 if (depth > 3 && depth < 12 && !is_decisive(value))
+                {
                     depth -= 3;
+                    const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
+                    cachedLMRDivisor = lmrData.divisor;
+                    cachedLMRReciprocal = lmrData.reciprocal;
+                }
 
                 assert(depth > 0);
                 alpha = value;  // Update alpha! Always alpha < beta

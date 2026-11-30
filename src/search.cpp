@@ -1163,9 +1163,6 @@ moves_loop:  // When in check, search starts here
 
     value = bestValue;
 
-    const int lmrIndex = std::min(depth, 16);
-    unsigned cachedLMRDivisor = lmrDivisorData[lmrIndex].divisor;
-    unsigned cachedLMRReciprocal = lmrDivisorData[lmrIndex].reciprocal;
 
     int moveCount = 0;
 
@@ -1257,7 +1254,8 @@ moves_loop:  // When in check, search starts here
                 history += 69 * mainHistory[us][move.raw()] / 32;
 
                 // (*Scaler): Generally, lower divisors scale well
-                lmrDepth += lmr_divide(history, cachedLMRDivisor, cachedLMRReciprocal);
+                const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
+                lmrDepth += lmr_divide(history, lmrData.divisor, lmrData.reciprocal);
 
                 Value futilityValue =
                   ss->staticEval + 119 * lmrDepth + 90 * (ss->staticEval > alpha) + 164;
@@ -1314,9 +1312,6 @@ moves_loop:  // When in check, search starts here
                   1 + (value < singularBeta - doubleMargin) + (value < singularBeta - tripleMargin);
 
                 depth++;
-                const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
-                cachedLMRDivisor = lmrData.divisor;
-                cachedLMRReciprocal = lmrData.reciprocal;
             }
 
             // Multi-cut pruning
@@ -1590,9 +1585,6 @@ moves_loop:  // When in check, search starts here
                 if (depth > 3 && depth < 12 && !is_decisive(value))
                 {
                     depth -= 3;
-                    const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
-                    cachedLMRDivisor = lmrData.divisor;
-                    cachedLMRReciprocal = lmrData.reciprocal;
                 }
 
                 assert(depth > 0);

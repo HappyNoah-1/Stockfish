@@ -52,23 +52,30 @@
 
 namespace Stockfish {
 
-inline int lmr_history(int history, int depth) {
-    // The weighted sum of four i16 histories has magnitude below 2^18.
-    // Rounding the reciprocal up adds less than 2^-14 to the quotient
-    // magnitude, less than one remainder unit for any divisor below 2^14.
-    constexpr i64         Scale       = i64(1) << 32;
-    static constexpr auto Multipliers = [] {
-        std::array<int, 17> table{};
-        for (int d = 0; d <= 16; ++d)
-        {
-            const int divisor = 2989 + 6 * (d - 9) * (d - 8);
-            assert(divisor > 1 && divisor < (1 << 14));
-            table[d] = int((Scale + divisor - 1) / divisor);
-        }
-        return table;
-    }();
-    assert(depth > 0 && std::abs(history) < (1 << 18));
-    return int(i64(history) * Multipliers[std::min(depth, 16)] / Scale);
+struct LMRDivisorData {
+    unsigned divisor;
+    unsigned reciprocal;
+};
+
+constexpr LMRDivisorData lmrDivisorData[17] = {
+    {3421, 38}, {3325, 39}, {3241, 40}, {3169, 41},
+    {3109, 42}, {3061, 42}, {3025, 43}, {3001, 43},
+    {2989, 43}, {2989, 43}, {3001, 43}, {3025, 43},
+    {3061, 42}, {3109, 42}, {3169, 41}, {3241, 40},
+    {3325, 39},
+};
+
+inline int lmr_divide(int value, unsigned divisor, unsigned reciprocal) {
+    assert(value > -(1 << 17) && value < (1 << 17));
+
+    const unsigned magnitude =
+      value < 0 ? 0U - static_cast<unsigned>(value) : static_cast<unsigned>(value);
+
+    unsigned quotient = (magnitude * reciprocal) >> 17;
+    quotient += (magnitude - quotient * divisor >= divisor);
+
+    const int result = static_cast<int>(quotient);
+    return value < 0 ? -result : result;
 }
 
 namespace TB = Tablebases;
@@ -1235,6 +1242,10 @@ moves_loop:  // When in check, search starts here
 
     value = bestValue;
 
+    const int lmrIndex = std::min(depth, 16);
+    unsigned cachedLMRDivisor = lmrDivisorData[lmrIndex].divisor;
+    unsigned cachedLMRReciprocal = lmrDivisorData[lmrIndex].reciprocal;
+
     int moveCount = 0;
 
     // Step 14. Loop through all legal moves until no moves remain
@@ -1328,7 +1339,7 @@ moves_loop:  // When in check, search starts here
                 history += 69 * mainHistory[us][move.raw()] / 32;
 
                 // (*Scaler): Generally, lower divisors scale well
-                lmrDepth += lmr_history(history, depth);
+                lmrDepth += lmr_divide(history, cachedLMRDivisor, cachedLMRReciprocal);
 
                 Value futilityValue =
                   ss->staticEval + 112 * lmrDepth + 86 * (ss->staticEval > alpha) + 152;
@@ -1386,6 +1397,9 @@ moves_loop:  // When in check, search starts here
                   1 + (value < singularBeta - doubleMargin) + (value < singularBeta - tripleMargin);
 
                 depth++;
+                const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
+                cachedLMRDivisor = lmrData.divisor;
+                cachedLMRReciprocal = lmrData.reciprocal;
             }
 
             // Multi-cut pruning
@@ -1609,7 +1623,12 @@ moves_loop:  // When in check, search starts here
                 {
                     // Reduce other moves if we have found at least one score improvement
                     if (depth > 3 && depth < 12 && !is_decisive(value))
+                    {
                         depth -= 3;
+                        const LMRDivisorData& lmrData = lmrDivisorData[std::min(depth, 16)];
+                        cachedLMRDivisor = lmrData.divisor;
+                        cachedLMRReciprocal = lmrData.reciprocal;
+                    }
 
                     assert(depth > 0);
                     alpha = value;  // Update alpha here!
